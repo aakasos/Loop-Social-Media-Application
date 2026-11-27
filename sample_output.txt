@@ -1,0 +1,48 @@
+=== Loop Social Media App – automated demo ===
+
+--- 1. Accounts and profiles ---
+alice registered (status 200)
+bob registered (status 200)
+carol registered (status 200)
+Duplicate username -> That username is taken. Choose another.
+Wrong password    -> Wrong username or password.
+[PASS] requests without login are rejected (401)
+Profile updated: Alice Johnson – "Photographer and coffee lover"
+
+--- 2. Posts, image/video upload and tags ---
+alice posted an image: tags = [photography,sunset], media = image (/uploads/11c6eec4d49f1f9e.png)
+[PASS] uploaded image is served back correctly
+bob posted a video: tags = [photography], media = video
+Disallowed file type -> Only PNG, JPEG, GIF, WebP, MP4 or WebM files are allowed.
+
+--- 3. Follow, like and comment ---
+bob followed alice (alice now has 1 follower)
+bob liked alice's post -> 1 like
+bob commented: "Beautiful colours!" -> 1 comment
+[PASS] liking twice removes the like (toggle)
+[PASS] 'Following' feed shows only followed users and own posts
+
+--- 4. Notifications ---
+alice has 7 unread notifications:
+   bob mentioned you
+   bob followed you
+   carol followed you
+   bob liked your post
+   carol liked your post
+   bob commented on your post
+   carol liked your post
+[PASS] notifications can be marked as read
+
+--- 5. Trending content and tag search ---
+   1. #photography  (2 posts, score 5)
+   2. #sunset  (1 post, score 4)
+   3. #coffee  (1 post, score 1)
+Most engaging post: "Sunset at the beach #photography #sunset" (2 likes, 1 comment)
+[PASS] tag filter #photography returns 2 posts
+
+--- 6. Profile page and permissions ---
+alice: 2 followers, 0 following, 1 post, carol follows her: true
+[PASS] users cannot delete other people's posts (403)
+[PASS] authors can delete their own posts
+
+Result: all checks passed

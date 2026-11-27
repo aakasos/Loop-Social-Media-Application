@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loop</title>
+<style>
+:root{--navy:#0d1b3d;--blue:#2563eb;--pink:#ff4f81;--bg:#eef3fb;--line:#dbe4f3;--mute:#6b7a99;--card:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--navy);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+button,input,textarea{font:inherit}
+button{cursor:pointer;border:0;border-radius:999px;padding:8px 16px;background:var(--blue);color:#fff;font-weight:600}
+button.plain{background:none;color:var(--mute);padding:6px 10px;border-radius:8px}
+button.plain:hover{background:#e6edf9}button.on{color:var(--pink)}
+button.out{background:#fff;color:var(--blue);border:1px solid var(--blue)}
+:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}
+input,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;resize:vertical}
+a{color:var(--blue);text-decoration:none;cursor:pointer}a:hover{text-decoration:underline}
+#auth{min-height:100vh;display:grid;place-items:center;background:linear-gradient(160deg,#0d1b3d,#1d4ed8)}
+#auth form{background:#fff;border-radius:18px;padding:28px;width:min(380px,92vw);display:grid;gap:10px}
+#auth h1{margin:0;font:800 44px/1 Georgia,serif;letter-spacing:-1px}#auth p{margin:0;color:var(--mute)}
+#err{color:#c0301f;min-height:20px}.pair{display:flex;gap:8px}.pair button{flex:1}
+#app{display:none;max-width:1100px;margin:0 auto;padding:16px;grid-template-columns:200px minmax(0,1fr) 280px;gap:18px}
+nav{position:sticky;top:16px;align-self:start;display:grid;gap:4px}
+nav h1{margin:0 0 10px;font:800 34px Georgia,serif}
+nav button{background:none;color:var(--navy);text-align:left;border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between}
+nav button.sel{background:#dce7fb;color:var(--blue)}
+.badge{background:var(--pink);color:#fff;border-radius:10px;padding:0 7px;font-size:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h3{margin:0 0 8px;font-size:15px}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;flex:none}
+.post{display:flex;gap:12px}.post .body{flex:1;min-width:0}
+.meta{color:var(--mute);font-size:13px}.meta b{color:var(--navy);font-size:15px}
+.text{margin:4px 0;white-space:pre-wrap;word-wrap:break-word}
+.post img,.post video{max-width:100%;max-height:380px;border-radius:12px;display:block;margin-top:6px}
+.acts{display:flex;gap:6px;margin-top:6px}
+.cm{border-top:1px solid var(--line);margin-top:8px;padding-top:8px;font-size:14px}
+.cmform{display:flex;gap:6px;margin-top:6px}
+.row{display:flex;align-items:center;gap:10px;margin:8px 0}.row .grow{flex:1;min-width:0}
+.banner{height:70px;border-radius:12px;background:linear-gradient(120deg,#2563eb,#ff4f81);margin:-4px 0 10px}
+.note.unread{background:#eef4ff}.hint{color:var(--mute)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 18px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:1}
+@media(max-width:860px){#app{grid-template-columns:1fr}nav{position:static;grid-auto-flow:column;overflow:auto}aside{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<section id="auth">
+  <form onsubmit="return false">
+    <h1>Loop</h1><p>Share moments, follow friends and see what is trending.</p>
+    <input id="u" placeholder="Username" autocomplete="username" aria-label="Username">
+    <input id="p" type="password" placeholder="Password" autocomplete="current-password" aria-label="Password">
+    <div id="err" role="alert"></div>
+    <div class="pair"><button onclick="auth('login')">Log in</button><button class="out" onclick="auth('register')">Create account</button></div>
+  </form>
+</section>
+
+<div id="app">
+  <nav>
+    <h1>Loop</h1>
+    <button id="n-feed" onclick="go('feed')">Home</button>
+    <button id="n-following" onclick="go('following')">Following</button>
+    <button id="n-trending" onclick="go('trending')">Trending</button>
+    <button id="n-notes" onclick="go('notes')">Notifications <span id="nb" class="badge" hidden></span></button>
+    <button id="n-profile" onclick="go('profile:'+me.name)">My profile</button>
+    <button onclick="logout()">Log out</button>
+  </nav>
+  <main id="main"></main>
+  <aside>
+    <div class="card"><h3>Trending tags</h3><div id="tags"></div></div>
+    <div class="card"><h3>Who to follow</h3><div id="who"></div></div>
+  </aside>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let token = null, me = null, curView = "feed", curTag = "", openC = new Set(), media = null;
+try { token = localStorage.getItem("loop-token"); } catch {}
+
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "Something went wrong.");
+  return d;
+}
+function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); setTimeout(() => el.classList.remove("on"), 2200); }
+const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
+
+/* ---------- login ---------- */
+async function auth(type) {
+  try {
+    const d = await api("POST", "/api/" + type, { username: $("#u").value, password: $("#p").value });
+    token = d.token; try { localStorage.setItem("loop-token", token); } catch {}
+    me = d.user; start();
+  } catch (e) { $("#err").textContent = e.message; }
+}
+$("#p").addEventListener("keydown", e => e.key === "Enter" && auth("login"));
+function logout() { try { localStorage.removeItem("loop-token"); } catch {} location.reload(); }
+function start() { $("#auth").style.display = "none"; $("#app").style.display = "grid"; go("feed"); poll(); setInterval(poll, 4000); }
+(async () => { if (token) try { me = await api("GET", "/api/me"); start(); } catch { token = null; } })();
+
+/* ---------- helpers ---------- */
+const COLORS = ["#2563eb", "#ff4f81", "#0d9488", "#f59e0b", "#7c3aed", "#dc2626"];
+const av = n => `<div class="av" style="background:${COLORS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length]}">${esc(n[0].toUpperCase())}</div>`;
+function ago(ts) { const s = (Date.now() - ts) / 1000; return s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " d ago"; }
+const rich = t => esc(t).replace(/#([a-z0-9_]{2,30})/gi, '<a onclick="setTag(\'$1\')">#$1</a>').replace(/@([a-z0-9_]{3,16})/gi, '<a onclick="go(\'profile:$1\')">@$1</a>');
+
+function postHTML(p) {
+  const m = p.media ? (p.media.type === "image" ? `<img src="${p.media.url}" alt="Photo by ${esc(p.author)}">` : `<video src="${p.media.url}" controls></video>`) : "";
+  const cs = openC.has(p.id) ? `<div class="cm">${p.comments.map(c => `<p><b><a onclick="go('profile:${c.author}')">${esc(c.author)}</a></b> ${esc(c.text)} <span class="meta">${ago(c.ts)}</span></p>`).join("") || '<p class="hint">No comments yet.</p>'}
+    <div class="cmform"><input id="c-${p.id}" placeholder="Add a comment" aria-label="Add a comment"><button onclick="comment('${p.id}')">Reply</button></div></div>` : "";
+  return `<article class="card post">${av(p.author)}<div class="body">
+    <div class="meta"><b><a onclick="go('profile:${p.author}')">${esc(p.display)}</a></b> @${p.author} · ${ago(p.ts)}</div>
+    <div class="text">${rich(p.text)}</div>${m}
+    <div class="acts"><button class="plain ${p.liked ? "on" : ""}" onclick="like('${p.id}')">${p.liked ? "♥" : "♡"} ${p.likeCount}</button>
+    <button class="plain" onclick="toggleC('${p.id}')">Comments ${p.comments.length}</button>
+    ${p.author === me.name ? `<button class="plain" onclick="del('${p.id}')">Delete</button>` : ""}</div>${cs}</div></article>`;
+}
+const composer = () => `<div class="card"><textarea id="ptext" rows="3" maxlength="500" placeholder="What is happening? Use #tags and @mentions" aria-label="New post"></textarea>
+  <div class="row"><button class="out" onclick="$('#pfile').click()">Photo or video</button><input id="pfile" type="file" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" hidden onchange="pick(this)">
+  <span id="pname" class="hint grow"></span><button onclick="post()">Post</button></div></div>`;
+
+/* ---------- views ---------- */
+function go(v) { curView = v; if (v !== "feed" && v !== "following") curTag = ""; load(); }
+function setTag(t) { curTag = t; curView = "feed"; load(); }
+const load = guard(async () => {
+  document.querySelectorAll("nav button").forEach(b => b.classList.remove("sel"));
+  const nav = $("#n-" + curView.split(":")[0]); if (nav && !(curView.startsWith("profile:") && curView !== "profile:" + me.name)) nav.classList.add("sel");
+  let html = "";
+  if (curView === "feed" || curView === "following") {
+    const posts = await api("GET", `/api/feed?scope=${curView === "following" ? "following" : "all"}&tag=${encodeURIComponent(curTag)}`);
+    html = (curTag ? `<div class="card"><b>#${esc(curTag)}</b> <a onclick="setTag('')">Show all posts</a></div>` : composer()) +
+      (posts.map(postHTML).join("") || `<div class="card hint">${curView === "following" ? "Nothing here yet. Follow people to see their posts." : "No posts yet. Share the first one."}</div>`);
+  } else if (curView === "trending") {
+    const t = await api("GET", "/api/trending");
+    html = `<div class="card"><h3>Trending tags this week</h3>${t.tags.map(x => `<div class="row"><a class="grow" onclick="setTag('${x.tag}')">#${x.tag}</a><span class="hint">${x.posts} post${x.posts > 1 ? "s" : ""} · score ${x.score}</span></div>`).join("") || '<span class="hint">No tags yet.</span>'}</div>
+      <h3 style="margin:16px 4px 8px">Most engaging posts</h3>${t.posts.map(postHTML).join("") || '<div class="card hint">Posts with likes and comments appear here.</div>'}`;
+  } else if (curView === "notes") {
+    const d = await api("GET", "/api/notifications");
+    const T = { like: "liked your post", comment: "commented on your post", follow: "started following you", mention: "mentioned you in a post" };
+    html = `<div class="card"><h3>Notifications</h3>${d.notifications.map(n => `<div class="row note ${n.read ? "" : "unread"}">${av(n.from)}<div class="grow"><a onclick="go('profile:${n.from}')"><b>${esc(n.from)}</b></a> ${T[n.type]} <span class="meta">${ago(n.ts)}</span></div></div>`).join("") || '<span class="hint">No notifications yet.</span>'}</div>`;
+    await api("POST", "/api/notifications/read"); poll();
+  } else {
+    const name = curView.split(":")[1], d = await api("GET", "/api/users/" + name), u = d.user, mine = u.name === me.name;
+    html = `<div class="card"><div class="banner"></div><div class="row">${av(u.name)}<div class="grow"><b style="font-size:18px">${esc(u.display)}</b><div class="meta">@${u.name}</div></div>
+      ${mine ? "" : `<button class="${d.isFollowing ? "out" : ""}" onclick="follow('${u.name}')">${d.isFollowing ? "Following" : "Follow"}</button>`}</div>
+      <p>${esc(u.bio) || '<span class="hint">No bio yet.</span>'}</p><p class="meta"><b>${d.posts.length}</b> posts · <b>${u.followers}</b> followers · <b>${u.following}</b> following</p>
+      ${mine ? `<input id="pd" value="${esc(u.display)}" aria-label="Display name"><textarea id="pb" rows="2" maxlength="160" aria-label="Bio" placeholder="Write a short bio">${esc(u.bio)}</textarea><p><button onclick="saveProfile()">Save profile</button></p>` : ""}</div>` +
+      (d.posts.map(postHTML).join("") || '<div class="card hint">No posts yet.</div>');
+  }
+  $("#main").innerHTML = html; side();
+});
+const side = guard(async () => {
+  const [t, users] = await Promise.all([api("GET", "/api/trending"), api("GET", "/api/users")]);
+  $("#tags").innerHTML = t.tags.map(x => `<div class="row"><a class="grow" onclick="setTag('${x.tag}')">#${x.tag}</a><span class="hint">${x.posts}</span></div>`).join("") || '<span class="hint">No tags yet.</span>';
+  $("#who").innerHTML = users.slice(0, 5).map(u => `<div class="row">${av(u.name)}<a class="grow" onclick="go('profile:${u.name}')">${esc(u.display)}</a><button class="${u.isFollowing ? "out" : ""}" onclick="follow('${u.name}')">${u.isFollowing ? "Following" : "Follow"}</button></div>`).join("") || '<span class="hint">No other users yet.</span>';
+});
+const poll = guard(async () => { const d = await api("GET", "/api/notifications"); const b = $("#nb"); b.hidden = !d.unread; b.textContent = d.unread; document.title = (d.unread ? `(${d.unread}) ` : "") + "Loop"; });
+
+/* ---------- actions ---------- */
+function pick(inp) {
+  const f = inp.files[0]; if (!f) return;
+  if (f.size > 6e6) { inp.value = ""; return toast("Choose a file under 6 MB."); }
+  const r = new FileReader(); r.onload = () => { media = { mime: f.type, data: r.result.split(",")[1] }; $("#pname").textContent = f.name; }; r.readAsDataURL(f);
+}
+const post = guard(async () => { await api("POST", "/api/posts", { text: $("#ptext").value, media }); media = null; toast("Posted"); await load(); poll(); });
+const like = guard(async id => { await api("POST", `/api/posts/${id}/like`); load(); });
+const toggleC = id => { openC.has(id) ? openC.delete(id) : openC.add(id); load(); };
+const comment = guard(async id => { const t = $("#c-" + id).value; await api("POST", `/api/posts/${id}/comments`, { text: t }); load(); });
+const del = guard(async id => { if (confirm("Delete this post?")) { await api("DELETE", "/api/posts/" + id); load(); } });
+const follow = guard(async n => { await api("POST", "/api/follow/" + n); load(); });
+const saveProfile = guard(async () => { me = { ...me, ...(await api("PUT", "/api/profile", { display: $("#pd").value, bio: $("#pb").value })) }; toast("Profile saved"); load(); });
+</script>
+</body>
+</html>
